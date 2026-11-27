@@ -1,0 +1,51 @@
+# Runs on every push: the test suite, and a Compose build that is then started
+# and smoke-tested through nginx, as a reviewer would from a clean checkout.
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]  # the README's minimum, and the API image's version
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest q1_api/
+
+  compose:
+    name: Compose build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: q3_deploy
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare local configuration
+        run: cp .env.example .env
+      - name: Build images
+        run: docker compose build
+      - name: Start the stack and wait for every health check
+        run: docker compose up -d --wait --wait-timeout 180
+      - name: Smoke test through nginx
+        run: bash scripts/smoke_test.sh
+      - name: Show service logs
+        if: failure()
+        run: docker compose logs --tail=200
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

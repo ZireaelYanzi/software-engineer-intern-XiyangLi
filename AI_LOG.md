@@ -67,3 +67,21 @@ Complete one entry per relevant interaction using the template below. Replace br
 ### Changes and rejected output
 
 [Record anything you change or reject after reviewing this code, and why.]
+
+## Interaction 4: Optional task, CI workflow
+
+| Field | Description |
+|---|---|
+| Tool or model | Claude Code (Claude Opus 5.5), Claude desktop app |
+| Prompt or record | "CI workflow", chosen from the two optional tasks. Claude looked up the current major versions of `actions/checkout` and `actions/setup-python`, wrote the workflow, and ran its test steps locally on Python 3.12 from a clean copy. |
+| Affected files | `.github/workflows/ci.yml`, `REFLECTION.md` section 5 |
+
+### Adopted output
+
+- A test job on Python 3.10 and 3.12, with pip caching.
+- A Compose job that prepares `.env` from `.env.example`, builds, waits for every health check, runs the smoke test, prints logs on failure, and always tears the stack down.
+- Read-only `contents` permission and per-job timeouts.
+
+### Changes and rejected output
+
+[Record anything you change or reject after reviewing this code, and why.]

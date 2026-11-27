@@ -123,9 +123,7 @@ Restore, following `q3_deploy/RUNBOOK.md`: batch 3 was uploaded after the newest
 
 ## 5. Incomplete work and next steps
 
-Unfinished requirements:
-
-- Optional task (section 6 of the README): not started when Module 3 was committed.
+Unfinished requirements: none. The optional task is the CI workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). On every push it runs `python -m pytest q1_api/` on Python 3.10 and 3.12. A second job copies `.env.example` to `.env`, runs `docker compose build`, starts the stack with `docker compose up --wait`, and runs `scripts/smoke_test.sh` through nginx on the default port 8080.
 
 Known limitations:
 
@@ -133,6 +131,6 @@ Known limitations:
 - **Delivery inside the export request.** In the worst case the export request waits about 22 s. An export left `pending` by a crash is not re-sent automatically; staff call `POST /api/exports/{id}/deliver`.
 - **No schema migrations.** A database created before Module 2 has to be deleted and recreated.
 - **No authentication or audit trail on the staff API.** Review decisions do not record who made them.
-- **Port used for verification.** Port 8080 was taken by another program on the development machine, so the Compose stack and smoke test were verified with `NGINX_PORT=8088`. The default of 8080 was not exercised on this machine.
+- **Port used for local verification.** Port 8080 was taken by another program on the development machine, so local runs used `NGINX_PORT=8088`. The CI workflow runs the stack on the default 8080.
 
-With one more day: deliver exports from a background worker that also re-sends `pending` and `failed` exports at startup; record reviewer identity and decision history; add `PRAGMA user_version` migrations; add the CI workflow.
+With one more day: deliver exports from a background worker that also re-sends `pending` and `failed` exports at startup; record reviewer identity and decision history; add `PRAGMA user_version` migrations.
