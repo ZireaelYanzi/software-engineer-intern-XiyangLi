@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Local databases and configuration (keep q3_deploy/.env.example tracked)
+*.db
+*.db-wal
+*.db-shm
+.env
+
+# OS and editor files
+.DS_Store
+.Rhistory

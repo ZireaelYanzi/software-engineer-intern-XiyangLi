@@ -1,0 +1,65 @@
+"""SQLite connections and schema."""
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi import Request
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS batches (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename       TEXT    NOT NULL,
+    created_at     TEXT    NOT NULL,
+    accepted_count INTEGER NOT NULL,
+    rejected_count INTEGER NOT NULL,
+    rejected_rows  TEXT    NOT NULL  -- JSON list of {row, case_ref, errors}
+);
+
+CREATE TABLE IF NOT EXISTS cases (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id       INTEGER NOT NULL REFERENCES batches(id),
+    row_number     INTEGER NOT NULL,
+    case_ref       TEXT    NOT NULL,
+    applicant_name TEXT    NOT NULL,
+    id_number      TEXT    NOT NULL,
+    dob            TEXT    NOT NULL,
+    issue_date     TEXT    NOT NULL,
+    image_ref      TEXT    NOT NULL,
+    status         TEXT    NOT NULL,
+    created_at     TEXT    NOT NULL,
+    updated_at     TEXT    NOT NULL,
+    UNIQUE (batch_id, case_ref)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cases_batch_status ON cases (batch_id, status);
+"""
+
+
+def connect(path: str) -> sqlite3.Connection:
+    # FastAPI may open the connection in one worker thread and run the endpoint
+    # in another. Each request owns its connection, so sharing across threads
+    # within that request is safe.
+    conn = sqlite3.connect(path, timeout=5.0, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db(path: str) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = connect(path)
+    try:
+        # WAL lets readers (status polling) run while a writer holds the lock.
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(SCHEMA)
+    finally:
+        conn.close()
+
+
+def get_db(request: Request) -> Iterator[sqlite3.Connection]:
+    """FastAPI dependency: one connection per request."""
+    conn = connect(request.app.state.settings.database_path)
+    try:
+        yield conn
+    finally:
+        conn.close()

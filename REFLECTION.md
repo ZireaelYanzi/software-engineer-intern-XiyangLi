@@ -6,9 +6,10 @@ Complete each section before submission. Replace bracketed prompts with decision
 
 | Decision | Rationale |
 |---|---|
-| Database | [Name the database and explain the choice.] |
+| Database | SQLite through the standard-library `sqlite3` module. The test suite must pass from a clean checkout with no services running, and SQLite needs no server, driver, or test double. The data is relational (batches own cases) and small (about 50 cases per batch, one API process). WAL mode lets status polling read while a writer is active. Trade-off: SQLite allows one writer at a time and suits a single API instance. Running several API instances would need MongoDB or PostgreSQL. |
+| CSV upload and duplicates | Multipart upload, because staff upload from their own machines through nginx and the API cannot read a client-side path. A repeated `case_ref` keeps the first row and rejects later rows with a pointer to the first. The sample's repeats are the same applicant with a `_dup` image, so they are resubmissions. `case_ref` is unique per batch so a corrected file can be uploaded as a new batch. |
 | Background OCR processing | [Describe how work is scheduled and how interrupted cases are processed again. Explain the approach.] |
-| Review state machine | [Identify the module that owns transition rules and explain the organization.] |
+| Review state machine | `q1_api/app/state_machine.py` holds one `TRANSITIONS` table that maps (current status, action) to the next status. Any pair not in the table raises `InvalidTransition` with a reason, which the API returns as HTTP `409`. OCR results and export use the same table as reviews. `repository.transition_case` is the only code that writes `cases.status`. Its `UPDATE ... WHERE id = ? AND status = ?` applies the change only if the status is still the one that was validated, so two concurrent decisions on one case cannot both succeed. |
 | Delivery idempotency key | [Identify the source of the key. Explain why retries reuse it and different exports receive different keys.] |
 
 ## 2. Mock observations and retry configuration
