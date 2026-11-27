@@ -1,4 +1,4 @@
-"""Batch endpoints: CSV import, batch summary, and case listing."""
+"""Batch endpoints: CSV import, batch summary, case listing, and OCR processing."""
 import sqlite3
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
@@ -34,8 +34,32 @@ def create_batch(
 
 
 @router.get("/{batch_id}", response_model=BatchOut)
-def get_batch(batch_id: int, conn: sqlite3.Connection = Depends(get_db)):
-    return repository.get_batch(conn, batch_id)
+def get_batch(batch_id: int, request: Request, conn: sqlite3.Connection = Depends(get_db)):
+    return _batch_view(request, conn, batch_id)
+
+
+@router.post("/{batch_id}/process", status_code=202, response_model=BatchOut)
+def process_batch(
+    batch_id: int,
+    request: Request,
+    retry_failed: bool = Query(False, description="Also re-queue OCR failures other than unreadable scans"),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Start OCR for the batch's pending cases in the background and return immediately.
+
+    If a run for this batch is already in progress, returns its progress without starting another.
+    """
+    repository.get_batch(conn, batch_id)  # raises NotFound
+    processor = request.app.state.ocr
+    if not processor.is_running(batch_id):
+        if retry_failed:
+            repository.requeue_retryable(conn, batch_id)
+        processor.start(batch_id, request.app.state.http_transport)
+    return _batch_view(request, conn, batch_id)
+
+
+def _batch_view(request: Request, conn: sqlite3.Connection, batch_id: int) -> dict:
+    return {**repository.get_batch(conn, batch_id), "processing": request.app.state.ocr.is_running(batch_id)}
 
 
 @router.get("/{batch_id}/cases", response_model=CasePage)

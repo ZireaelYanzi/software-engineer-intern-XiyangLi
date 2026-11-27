@@ -20,6 +20,7 @@ class Status(str, Enum):
 class Action(str, Enum):
     OCR_SUCCEED = "ocr_succeed"
     OCR_FAIL = "ocr_fail"
+    OCR_RETRY = "ocr_retry"
     STAGE1_APPROVE = "stage1_approve"
     STAGE1_REJECT = "stage1_reject"
     STAGE2_APPROVE = "stage2_approve"
@@ -31,6 +32,9 @@ class Action(str, Enum):
 TRANSITIONS: dict[tuple[Status, Action], Status] = {
     (Status.PENDING, Action.OCR_SUCCEED): Status.OCR_DONE,
     (Status.PENDING, Action.OCR_FAIL): Status.OCR_FAILED,
+    # Staff re-queue a failure after the OCR service recovers. Which failures may
+    # be re-queued (not unreadable scans) is decided by repository.requeue_retryable.
+    (Status.OCR_FAILED, Action.OCR_RETRY): Status.PENDING,
     (Status.OCR_DONE, Action.STAGE1_APPROVE): Status.STAGE1_APPROVED,
     (Status.OCR_DONE, Action.STAGE1_REJECT): Status.STAGE1_REJECTED,
     (Status.STAGE1_APPROVED, Action.STAGE2_APPROVE): Status.STAGE2_APPROVED,

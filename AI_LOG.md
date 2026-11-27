@@ -25,3 +25,24 @@ Complete one entry per relevant interaction using the template below. Replace br
 ### Changes and rejected output
 
 [Record anything you change or reject after reviewing this code, and why.]
+
+## Interaction 2: Module 2 OCR integration and export delivery
+
+| Field | Description |
+|---|---|
+| Tool or model | Claude Code (Claude Opus 5.5), Claude desktop app |
+| Prompt or record | "Start Module 2". Claude probed both mocks with curl, implemented the module, measured the mocks, and ran the crash-recovery and delivery experiments recorded in `REFLECTION.md`. |
+| Affected files | `q1_api/app/` (`http_retry.py`, `ocr.py`, `exports.py`, `routers/exports.py`, and changes to `config.py`, `db.py`, `repository.py`, `schemas.py`, `state_machine.py`, `routers/batches.py`, `main.py`), `q1_api/tests/` (`test_ocr.py`, `test_export.py`, `test_integration.py`, `conftest.py`), `q2_integration/` (`README.md`, `measure_mocks.py`, `verify_recovery.py`), `q1_api/README.md`, sections 1 to 3 of `REFLECTION.md` |
+
+### Adopted output
+
+- Background OCR in a per-batch thread with a worker pool. No run state is stored; cases stay `pending` until a compare-and-set write of the final result.
+- One retry helper for both services: per-attempt timeout, exponential backoff, retries on timeout, connection error, and `5xx` only.
+- `ocr_retryable` to separate exhausted retries from unreadable scans, and `?retry_failed=true` to re-queue only the former.
+- Export created in one `BEGIN IMMEDIATE` transaction with stored bytes, file name, and idempotency key. Delivery reuses them on every attempt and checks the receipt's `sha256`.
+- Tests with a scripted `httpx.MockTransport`, plus one end-to-end test that runs the real mock servers in-process.
+- Measurement and recovery scripts, and the timeout and retry defaults chosen from their output.
+
+### Changes and rejected output
+
+[Record anything you change or reject after reviewing this code, and why.]

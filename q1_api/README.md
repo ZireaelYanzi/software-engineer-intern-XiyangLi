@@ -19,6 +19,8 @@ Interactive API docs are served at `http://localhost:8000/docs`.
 | `DATABASE_PATH` | `q1_api/app.db` | SQLite database file. Created with its schema at startup. |
 | `MAX_UPLOAD_BYTES` | `5242880` (5 MB) | Largest accepted CSV upload. Larger files return `413`. |
 
+The OCR and account-opening settings, and the processing and export endpoints, are documented in [q2_integration/README.md](../q2_integration/README.md). A database created before Module 2 lacks the OCR and export columns, so delete `q1_api/app.db` once after upgrading.
+
 ## Endpoints
 
 | Endpoint | Behavior |
@@ -56,14 +58,14 @@ A problem with a row rejects only that row. Each rejected row reports `row` (the
 
 ```text
 pending -> ocr_done -> stage1_approved -> stage2_approved -> exported
-   |          |               |
-   v          v               v
+  ^  |        |               |
+  |  v        v               v
 ocr_failed  stage1_rejected  stage2_rejected
 ```
 
-[`app/state_machine.py`](app/state_machine.py) holds the only transition table. [`repository.transition_case`](app/repository.py) is the only code that changes a case's status. Rejected and exported cases have no further transitions.
+[`app/state_machine.py`](app/state_machine.py) holds the only transition table. [`repository.transition_case`](app/repository.py) changes one case's status, and [`exports.create_export`](app/exports.py) moves a batch's approved cases to `exported` after checking the same table. Rejected and exported cases have no further transitions. `ocr_failed -> pending` is the staff re-queue after a transient OCR failure (`/process?retry_failed=true`).
 
-Module 1 has no OCR client, so imported cases stay `pending`. The tests move cases to `ocr_done` or `ocr_failed` through `transition_case`, the same function the Module 2 OCR worker uses.
+Review tests that need an OCR result move cases to `ocr_done` or `ocr_failed` through `transition_case`, the same function the OCR worker uses.
 
 ## Run tests
 

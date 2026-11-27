@@ -25,6 +25,7 @@ class BatchOut(BaseModel):
     accepted_count: int
     rejected_count: int
     status_counts: dict[str, int]
+    processing: bool = False  # an OCR run for this batch is in progress
     rejected_rows: list[RejectedRow]
 
 
@@ -39,8 +40,28 @@ class CaseOut(BaseModel):
     issue_date: str
     image_ref: str
     status: Status
+    ocr_fields: dict | None
+    ocr_error: str | None
+    ocr_retryable: bool | None
+    ocr_attempts: int
+    export_id: int | None
     created_at: str
     updated_at: str
+
+
+class ExportOut(BaseModel):
+    id: int
+    batch_id: int
+    file_name: str
+    idempotency_key: str
+    sha256: str
+    case_count: int
+    created_at: str
+    delivery_status: Literal["pending", "delivered", "failed"]
+    delivery_attempts: int
+    last_error: str | None
+    receipt: dict | None
+    delivered_at: str | None
 
 
 class CasePage(BaseModel):

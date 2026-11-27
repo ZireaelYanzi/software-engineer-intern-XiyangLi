@@ -78,29 +78,58 @@ def list_cases(
         f"SELECT * FROM cases WHERE {where} ORDER BY row_number LIMIT ? OFFSET ?",
         [*params, page_size, (page - 1) * page_size],
     ).fetchall()
-    return total, [dict(r) for r in rows]
+    return total, [_case(r) for r in rows]
 
 
 def get_case(conn: sqlite3.Connection, case_id: int) -> dict:
     row = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
     if row is None:
         raise NotFound(f"case {case_id} not found")
-    return dict(row)
+    return _case(row)
 
 
-def transition_case(conn: sqlite3.Connection, case_id: int, action: Action) -> dict:
+def _case(row: sqlite3.Row) -> dict:
+    case = dict(row)
+    case["ocr_fields"] = json.loads(case["ocr_fields"]) if case["ocr_fields"] else None
+    return case
+
+
+def pending_cases(conn: sqlite3.Connection, batch_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM cases WHERE batch_id = ? AND status = ? ORDER BY row_number",
+        (batch_id, Status.PENDING.value),
+    ).fetchall()
+    return [_case(r) for r in rows]
+
+
+def requeue_retryable(conn: sqlite3.Connection, batch_id: int) -> int:
+    """Move OCR failures that a new attempt could fix back to pending. Unreadable scans stay failed."""
+    ids = [r[0] for r in conn.execute(
+        "SELECT id FROM cases WHERE batch_id = ? AND status = ? AND ocr_retryable = 1",
+        (batch_id, Status.OCR_FAILED.value),
+    )]
+    for case_id in ids:
+        transition_case(conn, case_id, Action.OCR_RETRY, ocr_error=None, ocr_retryable=None)
+    return len(ids)
+
+
+def transition_case(conn: sqlite3.Connection, case_id: int, action: Action, **changes) -> dict:
     """Apply `action` to a case through the state machine and return the updated case.
 
+    `changes` sets other columns in the same UPDATE, such as the OCR result.
     The UPDATE only matches if the status is still the one we validated against,
-    so two concurrent requests cannot both apply a transition from the same status.
+    so two concurrent writers cannot both apply a transition from the same status.
     """
     case = get_case(conn, case_id)
     current = Status(case["status"])
     new = next_status(current, action)
+    # Column names come from keyword arguments in this codebase, never from request data.
+    columns = {"status": new.value, "updated_at": utc_now(), **changes}
+    assignments = ", ".join(f"{name} = ?" for name in columns)
     with conn:
         cur = conn.execute(
-            "UPDATE cases SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
-            (new.value, utc_now(), case_id, current.value),
+            f"UPDATE cases SET {assignments} WHERE id = ? AND status = ?",
+            [*columns.values(), case_id, current.value],
         )
     if cur.rowcount != 1:
         fresh = Status(get_case(conn, case_id)["status"])
