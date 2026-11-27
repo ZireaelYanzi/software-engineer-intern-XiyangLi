@@ -46,3 +46,24 @@ Complete one entry per relevant interaction using the template below. Replace br
 ### Changes and rejected output
 
 [Record anything you change or reject after reviewing this code, and why.]
+
+## Interaction 3: Module 3 deployment and operations
+
+| Field | Description |
+|---|---|
+| Tool or model | Claude Code (Claude Opus 5.5), Claude desktop app |
+| Prompt or record | "Start Module 3". Claude wrote the deployment files, ran the stack in Docker Desktop, and tested nginx limits, readiness, backup retention, restore, and OCR outage recovery. |
+| Affected files | `q3_deploy/` (all files), `.dockerignore`, `.gitignore`, `q1_api/app/main.py`, `db.py`, `config.py` (readiness and seeding), `q1_api/app/csv_import.py` (line number in a header error), `q1_api/tests/test_health.py`, `REFLECTION.md` sections 1, 3, and 5 |
+
+### Adopted output
+
+- `/api/ready` that queries the database without creating it, and optional seeding of the sample CSV into an empty database.
+- API image running one uvicorn process as an unprivileged user, with an allowlist `.dockerignore`.
+- Compose health checks for every service with `depends_on: condition: service_healthy`, and `NGINX_PORT` read from `.env`.
+- nginx with request-time DNS, an upload limit just above the API's own, and separate read timeouts for `/api/` and `/ocr/`.
+- `backup.sh` using SQLite's online backup API through `docker compose exec`, with an integrity check and retention by timestamped name.
+- `smoke_test.sh` driving one batch through nginx. A runbook whose commands were all run against the stack.
+
+### Changes and rejected output
+
+[Record anything you change or reject after reviewing this code, and why.]

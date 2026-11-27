@@ -13,3 +13,6 @@ __pycache__/
 # OS and editor files
 .DS_Store
 .Rhistory
+
+# Database backups written by q3_deploy/scripts/backup.sh
+q3_deploy/backups/

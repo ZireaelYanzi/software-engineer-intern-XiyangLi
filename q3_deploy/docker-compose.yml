@@ -1,22 +1,65 @@
-# Use the fixed service names: api, mock_ocr, mock_onboarding, nginx
-# (+ mongo if you chose MongoDB). Conditions: README.md Q3.
+# Run from q3_deploy/:  cp .env.example .env && docker compose up --build
+# Service names are fixed by the exercise: api, mock_ocr, mock_onboarding, nginx.
+# Start order comes from health checks: mocks healthy -> api ready -> nginx.
+
+x-health-timing: &health-timing
+  interval: 10s
+  timeout: 3s
+  retries: 3
+  start_period: 20s
+  start_interval: 1s  # poll every second while starting, so dependents start promptly
+
 services:
   api:
     build:
       context: ..
       dockerfile: q3_deploy/Dockerfile
-    env_file: .env            # create .env from .env.example — never commit it
-    # TODO: database data volume, depends_on, healthcheck (Q3.2)
+    env_file: .env  # create from .env.example; .env is ignored by Git
+    volumes:
+      - api_data:/data  # SQLite database; survives container rebuilds
+    depends_on:
+      mock_ocr:
+        condition: service_healthy
+      mock_onboarding:
+        condition: service_healthy
+    healthcheck:
+      <<: *health-timing
+      # Readiness: /api/ready returns 200 only when the database answers a query.
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
+    restart: unless-stopped
 
   mock_ocr:
     build: ../mock_ocr
+    healthcheck:
+      <<: *health-timing
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/online', timeout=2)"]
+    restart: unless-stopped
+
   mock_onboarding:
     build: ../mock_onboarding
+    healthcheck:
+      <<: *health-timing
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9200/online', timeout=2)"]
+    restart: unless-stopped
 
   nginx:
     image: nginx:1.27-alpine
     ports:
-      - "8080:80"
+      - "${NGINX_PORT:-8080}:80"  # NGINX_PORT is read from .env
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-    # TODO: depends_on — nginx should only start once api is READY (Q3.2)
+    depends_on:
+      api:
+        condition: service_healthy
+      mock_ocr:
+        condition: service_healthy
+    healthcheck:
+      <<: *health-timing
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+    restart: unless-stopped
+
+volumes:
+  api_data:

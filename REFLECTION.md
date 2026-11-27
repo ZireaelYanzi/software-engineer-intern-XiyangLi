@@ -9,8 +9,10 @@ Complete each section before submission. Replace bracketed prompts with decision
 | Database | SQLite through the standard-library `sqlite3` module. The test suite must pass from a clean checkout with no services running, and SQLite needs no server, driver, or test double. The data is relational (batches own cases) and small (about 50 cases per batch, one API process). WAL mode lets status polling read while a writer is active. Trade-off: SQLite allows one writer at a time and suits a single API instance. Running several API instances would need MongoDB or PostgreSQL. |
 | CSV upload and duplicates | Multipart upload, because staff upload from their own machines through nginx and the API cannot read a client-side path. A repeated `case_ref` keeps the first row and rejects later rows with a pointer to the first. The sample's repeats are the same applicant with a `_dup` image, so they are resubmissions. `case_ref` is unique per batch so a corrected file can be uploaded as a new batch. |
 | Background OCR processing | `POST /api/batches/{id}/process` starts a thread inside the API process (`app/ocr.py`, `OcrProcessor`) and returns `202` at once. That thread sends the batch's `pending` cases to OCR through a pool of `OCR_CONCURRENCY` (default 5) worker threads. An in-memory set allows one run per batch, so a repeated call reports progress instead of starting a second run. Nothing about a run is stored: a case stays `pending` until one compare-and-set update writes its final result as `ocr_done` or `ocr_failed`. If the process dies, interrupted cases are simply still `pending`, and the next `/process` call sends them again. There is no "processing" status that could be left behind, and no lease to expire. Resending is safe because parsing has no side effects and returns the same fields for the same image. If a late result arrives for a case that already has one, the compare-and-set rejects it. I chose threads over a task queue because the README rules out a second service, and the work is I/O-bound HTTP calls, not CPU. Trade-off: with several API processes, two could process the same batch at once. The compare-and-set keeps the stored result correct, but OCR calls would be duplicated. |
-| Review state machine | `q1_api/app/state_machine.py` holds one `TRANSITIONS` table that maps (current status, action) to the next status. Any pair not in the table raises `InvalidTransition` with a reason, which the API returns as HTTP `409`. OCR results and export use the same table as reviews. `repository.transition_case` is the only code that writes `cases.status`. Its `UPDATE ... WHERE id = ? AND status = ?` applies the change only if the status is still the one that was validated, so two concurrent decisions on one case cannot both succeed. |
+| Review state machine | `q1_api/app/state_machine.py` holds one `TRANSITIONS` table that maps (current status, action) to the next status. Any pair not in the table raises `InvalidTransition` with a reason, which the API returns as HTTP `409`. OCR results and export use the same table as reviews. `repository.transition_case` writes single-case changes. Its `UPDATE ... WHERE id = ? AND status = ?` applies the change only if the status is still the one that was validated, so two concurrent decisions on one case cannot both succeed. `exports.create_export` moves a batch's approved cases to `exported` in one `BEGIN IMMEDIATE` transaction, after taking the target status from the same table. |
 | Delivery idempotency key | The key is the export's file name without `.csv`, for example `EXPORT-B0001-002-20261127T090356Z`: batch id, export sequence within the batch, and creation time in UTC. `app/exports.py` creates the file name, key, file bytes, and SHA-256 once, in the same transaction that moves the cases to `exported`, and stores them on the `exports` row. Every delivery attempt, including a manual `POST /api/exports/{id}/deliver` after a crash, reads that row, so retries send the same bytes under the same key. A different export has a different sequence number and therefore a different key, even when two exports contain identical rows. A content hash could not guarantee that, because two batches built from the same CSV can produce byte-identical files. The timestamp keeps keys unique if the database is recreated and ids restart. The service deduplicates on the key alone, so the client also checks that the receipt's `sha256` matches the export and marks the delivery `failed` if it does not. |
+| Startup order and readiness | `/api/health` is liveness only. `/api/ready` opens the SQLite file with `mode=rw`, which never creates an empty file, and queries the `batches` table. It returns `503` with the SQLite error when that fails. Compose health checks gate startup: the mocks' `/online`, then the API's `/api/ready`, then nginx. `depends_on: condition: service_healthy` encodes the order, and `start_interval: 1s` avoids fixed sleeps. With `chmod 000` on the database file inside the container, `/api/ready` returned `503 unable to open database file` while `/api/health` stayed `200`. |
+| Backup method | `scripts/backup.sh` runs Python's `sqlite3` online backup API inside the `api` container (`docker compose exec`), runs `PRAGMA integrity_check` on the snapshot, and streams it to `q3_deploy/backups/` on the host. The backup API copies a consistent snapshot while the API keeps writing, which a file copy cannot guarantee in WAL mode. Retention sorts the timestamped names and deletes everything after the newest seven. Restoring stops `api`, deletes the old WAL and SHM files, and writes the backup over `/data/app.db` (see `q3_deploy/RUNBOOK.md`). |
 
 ## 2. Mock observations and retry configuration
 
@@ -86,7 +88,34 @@ The export was ingested before the crash, but our database had no receipt. Re-de
 
 ### Backup retention
 
-[Include before-and-after file listings showing that only the seven most recent backups remain.]
+Method: with the Compose stack running and an OCR run writing to the database (`POST /api/batches/1/process` started just before), `bash scripts/backup.sh` was run 7 times one second apart, then 2 more times. Sizes in bytes.
+
+```text
+== BEFORE (after 7 backups):
+65536 app-20261127T093210Z.db
+65536 app-20261127T093211Z.db
+65536 app-20261127T093213Z.db
+69632 app-20261127T093214Z.db
+73728 app-20261127T093215Z.db
+73728 app-20261127T093216Z.db
+73728 app-20261127T093218Z.db
+backup written: backups/app-20261127T093220Z.db (73728 bytes)
+removed old backup: backups/app-20261127T093210Z.db
+backup written: backups/app-20261127T093221Z.db (73728 bytes)
+removed old backup: backups/app-20261127T093211Z.db
+== AFTER (after 9 backups):
+65536 app-20261127T093213Z.db
+69632 app-20261127T093214Z.db
+73728 app-20261127T093215Z.db
+73728 app-20261127T093216Z.db
+73728 app-20261127T093218Z.db
+73728 app-20261127T093220Z.db
+73728 app-20261127T093221Z.db
+```
+
+Result: exactly seven backups remain, and the two oldest were removed. The sizes grow as the OCR run writes, so each backup captured the live database. The newest backup passed `PRAGMA integrity_check` on the host and held 2 batches with batch 1 at 38 `ocr_done` and 5 `ocr_failed`.
+
+Restore, following `q3_deploy/RUNBOOK.md`: batch 3 was uploaded after the newest backup was taken. Then `api` was stopped, the backup was written over the database, and `api` was started again. After the restore, `/api/ready` returned `ready`, batches 1 and 2 returned `200`, and batch 3 returned `404`.
 
 ## 4. AI-generated code requiring further review
 
@@ -94,4 +123,16 @@ The export was ingested before the crash, but our database had no receipt. Re-de
 
 ## 5. Incomplete work and next steps
 
-[List unfinished requirements, known failures, and their effect on the workflow. Describe what you would address with one additional day.]
+Unfinished requirements:
+
+- Optional task (section 6 of the README): not started when Module 3 was committed.
+
+Known limitations:
+
+- **One API process.** OCR runs are tracked in memory, so `processing` only reflects the local process. Running several uvicorn workers or replicas could start duplicate OCR runs for one batch. Stored results would stay correct because of the compare-and-set, but OCR calls would be repeated.
+- **Delivery inside the export request.** In the worst case the export request waits about 22 s. An export left `pending` by a crash is not re-sent automatically; staff call `POST /api/exports/{id}/deliver`.
+- **No schema migrations.** A database created before Module 2 has to be deleted and recreated.
+- **No authentication or audit trail on the staff API.** Review decisions do not record who made them.
+- **Port used for verification.** Port 8080 was taken by another program on the development machine, so the Compose stack and smoke test were verified with `NGINX_PORT=8088`. The default of 8080 was not exercised on this machine.
+
+With one more day: deliver exports from a background worker that also re-sends `pending` and `failed` exports at startup; record reviewer identity and decision history; add `PRAGMA user_version` migrations; add the CI workflow.

@@ -1,0 +1,6 @@
+# Build context for q3_deploy/Dockerfile is the repository root. Send only what the image copies.
+*
+!requirements.txt
+!q1_api/app/
+!data/account_applications.csv
+**/__pycache__

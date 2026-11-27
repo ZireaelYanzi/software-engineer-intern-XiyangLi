@@ -67,7 +67,7 @@ def parse_applications(content: bytes, today: date | None = None) -> ImportResul
             else:
                 result.accepted.append({"row": row, **values})
     except csv.Error as exc:
-        raise CsvFormatError(f"line {reader.line_num}: {exc}") from None
+        raise CsvFormatError(f"line {max(reader.line_num, 1)}: {exc}") from None  # 0 while reading the header
     return result
 
 

@@ -78,6 +78,20 @@ def init_db(path: str) -> None:
         conn.close()
 
 
+def readiness_error(path: str) -> str | None:
+    """Return why the database is unusable, or None if it answers a query against the schema."""
+    try:
+        # mode=rw fails instead of silently creating an empty file when the volume is missing.
+        conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=rw", uri=True, timeout=2.0)
+        try:
+            conn.execute("SELECT 1 FROM batches LIMIT 1").fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return str(exc)
+    return None
+
+
 @contextmanager
 def immediate_transaction(conn: sqlite3.Connection) -> Iterator[None]:
     """Take SQLite's write lock before the first read, so the reads and writes inside act as one step."""

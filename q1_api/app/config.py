@@ -17,6 +17,7 @@ class RetryPolicy:
 @dataclass(frozen=True)
 class Settings:
     database_path: str
+    seed_csv_path: str  # CSV imported as the first batch when the database is empty; "" disables it
     max_upload_bytes: int
     ocr_url: str
     ocr_retry: RetryPolicy
@@ -40,6 +41,7 @@ def _retry_policy(prefix: str, timeout: str, attempts: str, backoff: str) -> Ret
 def load_settings() -> Settings:
     return Settings(
         database_path=_env("DATABASE_PATH", str(DEFAULT_DATABASE_PATH)),
+        seed_csv_path=_env("SEED_CSV_PATH", ""),
         max_upload_bytes=int(_env("MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))),
         ocr_url=_env("OCR_URL", "http://localhost:9100/ocr/parse"),
         # Defaults come from measurements of the mocks; see REFLECTION.md section 2.
