@@ -34,6 +34,7 @@ def file_rows(client, export_id):
 
 
 def test_export_contains_exactly_the_stage2_approved_cases(client, sample_batch, fake, approve, cases_of):
+    """Only stage-2-approved cases are exported; the file, its hash, and the receipt agree; other cases keep their status."""
     approve("APPL-2026-0001", "APPL-2026-0003")
     approve("APPL-2026-0002", stages=(1,))  # stage 1 only
     approve("APPL-2026-0004", stages=(1,), decision="reject")
@@ -59,6 +60,7 @@ def test_export_contains_exactly_the_stage2_approved_cases(client, sample_batch,
 
 
 def test_later_export_excludes_previously_exported_cases(client, sample_batch, fake, approve):
+    """Exporting twice with nothing new gives 409; a later export has only the newly approved case and a new key."""
     approve("APPL-2026-0001")
     first = export(client, sample_batch["id"]).json()
 
@@ -74,10 +76,12 @@ def test_later_export_excludes_previously_exported_cases(client, sample_batch, f
 
 
 def test_lost_response_is_retried_with_the_same_key_and_ingested_once(client, sample_batch, fake, approve):
+    """The service ingests the file but its reply is lost; the retry sends the same key and bytes and gets the original receipt."""
     fake.ingest_script = ["lost"]  # ingested, then the receipt never arrives
     approve("APPL-2026-0001")
     body = export(client, sample_batch["id"]).json()
 
+    # Attempt 1 was ingested but timed out; attempt 2 got the stored receipt back.
     assert body["delivery_status"] == "delivered" and body["delivery_attempts"] == 2
     assert body["receipt"]["deduplicated"] is True
     assert [c["key"] for c in fake.ingest_calls] == [body["idempotency_key"]] * 2
@@ -86,6 +90,7 @@ def test_lost_response_is_retried_with_the_same_key_and_ingested_once(client, sa
 
 
 def test_failed_delivery_is_redelivered_later_with_the_same_key(client, sample_batch, fake, approve, cases_of):
+    """Delivery that fails every attempt is marked failed; /deliver later succeeds with the same key; a delivered export is never sent again."""
     fake.ingest_script = ["500", "500", "500"]  # every allowed attempt fails
     approve("APPL-2026-0001")
     failed = export(client, sample_batch["id"]).json()
@@ -105,6 +110,7 @@ def test_failed_delivery_is_redelivered_later_with_the_same_key(client, sample_b
 
 
 def test_receipt_for_a_different_file_is_not_accepted(client, sample_batch, fake, approve):
+    """A receipt whose sha256 is not our file's is not treated as delivered."""
     fake.ingest_script = ["mismatch"]
     approve("APPL-2026-0001")
     body = export(client, sample_batch["id"]).json()
@@ -113,6 +119,7 @@ def test_receipt_for_a_different_file_is_not_accepted(client, sample_batch, fake
 
 
 def test_export_errors(client, sample_batch):
+    """Unknown batch or export ids give 404; exporting with nothing approved gives 409."""
     assert export(client, 999).status_code == 404
     assert export(client, sample_batch["id"]).status_code == 409  # nothing approved yet
     assert client.get("/api/exports/999").status_code == 404

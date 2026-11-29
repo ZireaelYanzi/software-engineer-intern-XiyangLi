@@ -119,7 +119,14 @@ Restore, following `q3_deploy/RUNBOOK.md`: batch 3 was uploaded after the newest
 
 ## 4. AI-generated code requiring further review
 
-[Identify AI-generated code you do not fully understand. Include file paths, the behavior in question, and the review still needed. Enter `None` if applicable.]
+**Compare-and-set status updates**: `transition_case` in `q1_api/app/repository.py`, and the test `test_concurrent_decision_is_applied_once` in `q1_api/tests/test_review.py`.
+
+Behaviour in question. `transition_case` reads the case's status. It asks the state machine whether the action is allowed, then writes with `UPDATE cases SET ... WHERE id = ? AND status = ?`, using the status it read. If another request changed the status in between, the UPDATE matches 0 rows and the caller gets `409` instead of overwriting the other decision. I understand the idea, and I can trace the two-reviewer example. I am less sure the code is correct in every case, for these reasons:
+
+- **The test does not create a real race.** It monkeypatches the first read to return a stale status, so it proves the `rowcount` check works when the read is stale. It does not run two writers at the same time. Still to do: a test with two threads, or two processes on one database file, that both decide the same case and check that only one decision is stored.
+- **Status may not be enough to detect a change.** The check only notices that the status is different, not that the case was changed. If a case can leave a status and come back to it (for example `ocr_failed` → `pending` through `retry_failed`, then `pending` → `ocr_done` again), a stale writer could still match. Still to do: list every path in `TRANSITIONS` that returns to an earlier status. If such a path can race with a write, add a `version` column that every UPDATE increments and compares.
+- **Column names are built with an f-string.** `SET {assignments}` uses the keyword names in `**changes`. This is safe only while every caller passes fixed names from the code. Still to do: check every call site, and consider an allowlist of column names in `transition_case`.
+- **The 409 path reads the case a second time.** After a failed UPDATE, the code reads the new status and calls `next_status` again, to give a specific reason. I have not checked what happens if the case changes again between that read and the response. This seems harmless, because nothing is written, but I have not confirmed it.
 
 ## 5. Incomplete work and next steps
 

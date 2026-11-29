@@ -1,4 +1,10 @@
-"""One batch end to end against the real mock services, run in-process on free ports."""
+"""One batch end to end against the real mock services, run in-process on free ports.
+
+The other tests use FakeServices. This one loads the exercise's own
+mock_ocr/server.py and mock_onboarding/server.py, so it checks that our client
+matches the real contracts. Random failures use fixed seeds, so the run is the
+same every time.
+"""
 import collections
 import importlib.util
 import random
@@ -22,10 +28,10 @@ def start_mock(relative_path: str, seed: int, **overrides):
     spec = importlib.util.spec_from_file_location(f"mock_{Path(relative_path).parent.name}", REPO / relative_path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module._rng = random.Random(seed)
-    for name, value in overrides.items():
+    module._rng = random.Random(seed)  # fixed seed: the same "random" failures on every run
+    for name, value in overrides.items():  # e.g. shorten the mock's 600 s hang to 1 s
         setattr(module, name, value)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)  # port 0: the OS picks a free port
     server.handle_error = lambda request, address: None  # a delayed reply to a client that gave up is expected
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}"
@@ -53,6 +59,7 @@ def mocks(monkeypatch):
 
 
 def test_one_batch_from_upload_to_delivery(db_path, mocks):
+    """Upload, OCR with real random failures, two approvals, and an export whose first receipt is always lost."""
     ocr_url, onboarding_url = mocks
     with TestClient(app) as client:
         batch_id = client.post("/api/batches", files={"file": ("a.csv", SAMPLE_CSV.read_bytes())}).json()["id"]

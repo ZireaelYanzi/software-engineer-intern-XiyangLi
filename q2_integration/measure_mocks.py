@@ -22,6 +22,7 @@ import httpx
 
 
 def timed_post(url: str, timeout: float, **request) -> tuple[str, float, httpx.Response | None]:
+    """POST once and return (outcome, seconds taken, response). The outcome is the status code, or 'timeout' if no reply came in time."""
     start = time.perf_counter()
     try:
         response = httpx.post(url, timeout=timeout, **request)
@@ -31,6 +32,7 @@ def timed_post(url: str, timeout: float, **request) -> tuple[str, float, httpx.R
 
 
 def latency_ms(seconds: list[float]) -> str:
+    """Summarise response times: median (p50), 99th percentile (p99), and the slowest, in milliseconds."""
     if not seconds:
         return "n/a"
     ms = sorted(s * 1000 for s in seconds)
@@ -39,10 +41,12 @@ def latency_ms(seconds: list[float]) -> str:
 
 
 def rates(counter: collections.Counter, total: int) -> str:
+    """Format counts as 'name n (percent)', for example '200 705 (70.5%)'."""
     return ", ".join(f"{name} {n} ({n / total:.1%})" for name, n in sorted(counter.items()))
 
 
 def measure_ocr(base: str, n: int, timeout: float, workers: int) -> None:
+    """Send n parse requests for readable images and report outcome rates, latency, and the chance that a given number of attempts all fail."""
     httpx.get(f"{base}/debug/reset")
     url = f"{base}/ocr/parse"
     with ThreadPoolExecutor(workers) as pool:
@@ -58,6 +62,8 @@ def measure_ocr(base: str, n: int, timeout: float, workers: int) -> None:
     print(f"  answered responses (200 and 500): {latency_ms(answered)}")
     failed = (client_view["500"] + client_view["timeout"]) / n
     print(f"  transient failure rate per attempt: {failed:.1%}")
+    # Attempts fail independently, so k attempts all fail with probability failed ** k.
+    # A batch fails if any of its 38 readable cases does: 1 - (1 - per_case) ** 38.
     for attempts in (3, 4, 5, 6, 7):
         per_case = failed ** attempts
         print(f"    {attempts} attempts -> P(exhausted) {per_case:.3%} per case, "
@@ -65,6 +71,7 @@ def measure_ocr(base: str, n: int, timeout: float, workers: int) -> None:
 
 
 def measure_onboarding(base: str, n: int, timeout: float, workers: int) -> None:
+    """Deliver n files under new keys, then retry each timed-out key once to show the file had been ingested before the reply was lost."""
     httpx.get(f"{base}/debug/reset")
     url = f"{base}/ingest"
 
@@ -94,6 +101,7 @@ def measure_onboarding(base: str, n: int, timeout: float, workers: int) -> None:
 
 
 def main() -> None:
+    """Parse the command-line options and run both measurements."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ocr", default="http://localhost:9100")
     parser.add_argument("--onboarding", default="http://localhost:9200")

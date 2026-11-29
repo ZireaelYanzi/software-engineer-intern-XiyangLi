@@ -9,6 +9,5 @@ Complete the table before submission. Include AI assistants, search engines, doc
 | Claude Code (Claude Opus 5.5) | Designed and generated Module 3: Dockerfile, Compose, nginx, backup and smoke test scripts, runbook, readiness and seeding. Ran the deployment tests in `REFLECTION.md`. | `q3_deploy/`, `.dockerignore`, `q1_api/app/`, `q1_api/tests/test_health.py`, `REFLECTION.md` |
 | Claude Code (Claude Opus 5.5) | Wrote the GitHub Actions CI workflow (optional task). | `.github/workflows/ci.yml` |
 | GitHub releases API (`gh api repos/actions/.../releases/latest`) | Current major versions of `actions/checkout` and `actions/setup-python` (v7). | `.github/workflows/ci.yml` |
-| [Documentation, search engine, or open-source source] | [Information or code used] | [File paths, or `Not applicable`] |
 
 Record AI interactions that influenced design or generated code in [AI_LOG.md](AI_LOG.md).

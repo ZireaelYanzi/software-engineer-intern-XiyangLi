@@ -1,6 +1,9 @@
 # Build context for q3_deploy/Dockerfile is the repository root. Send only what the image copies.
+# This is an allowlist: `*` excludes everything, then each `!` line adds one path back.
+# It keeps .env, .venv/, local databases and .git out of the image, and makes builds faster.
 *
 !requirements.txt
 !q1_api/app/
 !data/account_applications.csv
+# Even inside the allowed folders, skip Python's compiled caches.
 **/__pycache__

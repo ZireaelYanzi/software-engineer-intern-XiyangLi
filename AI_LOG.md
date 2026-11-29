@@ -24,7 +24,7 @@ Complete one entry per relevant interaction using the template below. Replace br
 
 ### Changes and rejected output
 
-[Record anything you change or reject after reviewing this code, and why.]
+None.
 
 ## Interaction 2: Module 2 OCR integration and export delivery
 
@@ -45,7 +45,7 @@ Complete one entry per relevant interaction using the template below. Replace br
 
 ### Changes and rejected output
 
-[Record anything you change or reject after reviewing this code, and why.]
+None.
 
 ## Interaction 3: Module 3 deployment and operations
 
@@ -66,7 +66,7 @@ Complete one entry per relevant interaction using the template below. Replace br
 
 ### Changes and rejected output
 
-[Record anything you change or reject after reviewing this code, and why.]
+None.
 
 ## Interaction 4: Optional task, CI workflow
 
@@ -81,7 +81,3 @@ Complete one entry per relevant interaction using the template below. Replace br
 - A test job on Python 3.10 and 3.12, with pip caching.
 - A Compose job that prepares `.env` from `.env.example`, builds, waits for every health check, runs the smoke test, prints logs on failure, and always tears the stack down.
 - Read-only `contents` permission and per-job timeouts.
-
-### Changes and rejected output
-
-[Record anything you change or reject after reviewing this code, and why.]

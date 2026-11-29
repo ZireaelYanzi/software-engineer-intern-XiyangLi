@@ -1,23 +1,30 @@
 # Run from q3_deploy/:  cp .env.example .env && docker compose up --build
 # Service names are fixed by the exercise: api, mock_ocr, mock_onboarding, nginx.
 # Start order comes from health checks: mocks healthy -> api ready -> nginx.
+#
+# Containers in this file share a private network, and each one can reach the
+# others by service name (for example http://mock_ocr:9100). Only nginx is
+# published to the host machine.
 
+# Shared health check timing. `&health-timing` names this block (a YAML anchor),
+# and `<<: *health-timing` below copies it into each service's healthcheck.
 x-health-timing: &health-timing
-  interval: 10s
-  timeout: 3s
-  retries: 3
-  start_period: 20s
+  interval: 10s       # check every 10 s once running
+  timeout: 3s         # a check that takes longer counts as failed
+  retries: 3          # 3 failed checks in a row mark the container unhealthy
+  start_period: 20s   # failures in the first 20 s do not count, while the service boots
   start_interval: 1s  # poll every second while starting, so dependents start promptly
 
 services:
   api:
     build:
-      context: ..
+      context: ..                      # the repository root, so the image can copy q1_api/ and data/
       dockerfile: q3_deploy/Dockerfile
     env_file: .env  # create from .env.example; .env is ignored by Git
     volumes:
       - api_data:/data  # SQLite database; survives container rebuilds
     depends_on:
+      # Do not start the API until both services it calls report healthy.
       mock_ocr:
         condition: service_healthy
       mock_onboarding:
@@ -25,12 +32,14 @@ services:
     healthcheck:
       <<: *health-timing
       # Readiness: /api/ready returns 200 only when the database answers a query.
+      # The slim Python image has no curl, so the check uses Python's own urllib;
+      # urlopen raises (and the check fails) on any non-2xx response.
       test: ["CMD", "python", "-c",
              "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
-    restart: unless-stopped
+    restart: unless-stopped  # restart after a crash, but not after `docker compose stop`
 
   mock_ocr:
-    build: ../mock_ocr
+    build: ../mock_ocr  # the exercise's mock, built from its own Dockerfile
     healthcheck:
       <<: *health-timing
       test: ["CMD", "python", "-c",
@@ -46,10 +55,12 @@ services:
     restart: unless-stopped
 
   nginx:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine  # official image, pinned to a minor version so rebuilds are repeatable
     ports:
+      # host port : container port. ${NGINX_PORT:-8080} means NGINX_PORT, or 8080 if it is unset.
       - "${NGINX_PORT:-8080}:80"  # NGINX_PORT is read from .env
     volumes:
+      # Our config replaces nginx's default site. :ro mounts it read-only.
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       api:
@@ -58,8 +69,11 @@ services:
         condition: service_healthy
     healthcheck:
       <<: *health-timing
+      # Alpine includes wget, not curl.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
     restart: unless-stopped
 
+# Named volume: storage managed by Docker that outlives containers. It is removed
+# only by `docker compose down -v`.
 volumes:
   api_data:

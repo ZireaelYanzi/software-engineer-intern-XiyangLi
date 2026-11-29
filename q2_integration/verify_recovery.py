@@ -38,7 +38,10 @@ ONBOARDING = "http://localhost:9200"
 
 
 class Api:
+    """The real API running as a separate process, so it can be killed like a crashed container."""
+
     def __init__(self, db_path: Path, port: int):
+        """Start uvicorn on `port` with its own database, and wait until /api/health answers."""
         env = {**os.environ, "DATABASE_PATH": str(db_path), "LOG_LEVEL": "WARNING"}
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port)],
@@ -53,11 +56,13 @@ class Api:
         raise RuntimeError("API did not start")
 
     def kill(self) -> float:
+        """Stop the process with SIGKILL: no cleanup code runs, like a power cut. Returns the time of the kill."""
         self.proc.send_signal(signal.SIGKILL)
         self.proc.wait()
         return time.time()
 
     def stop(self) -> None:
+        """Normal shutdown (SIGTERM)."""
         self.proc.terminate()
         self.proc.wait()
 
@@ -76,15 +81,18 @@ class Api:
 
 
 def nonzero(counts: dict) -> dict:
+    """Drop statuses with a count of 0, so printed counts stay short."""
     return {k: v for k, v in counts.items() if v}
 
 
 def db_counts(db_path: Path) -> dict:
+    """Read case counts per status straight from the SQLite file, without the API (used after the API is killed)."""
     with sqlite3.connect(db_path) as conn:
         return dict(conn.execute("SELECT status, COUNT(*) FROM cases GROUP BY status").fetchall())
 
 
 def check_ocr(tmp: Path, port: int, kill_after: float) -> None:
+    """Run the same batch twice: once cleanly, once killed with SIGKILL part-way and then processed again. Compare every case."""
     httpx.get(f"{OCR}/debug/reset")
     api = Api(tmp / "clean.db", port)
     batch = api.upload()
@@ -112,6 +120,7 @@ def check_ocr(tmp: Path, port: int, kill_after: float) -> None:
     by_case = collections.defaultdict(list)
     for r in requests:
         by_case[r["case_id"]].append(r)
+    # Cases the mock saw both before the kill and after the restart: the ones that were resent.
     resent = {ref: rs for ref, rs in by_case.items()
               if any(r["ts"] < killed_at for r in rs) and any(r["ts"] > killed_at for r in rs)}
     print(f"\n/debug/requests for the interrupted run: {len(requests)} attempts; "
@@ -126,6 +135,7 @@ def check_ocr(tmp: Path, port: int, kill_after: float) -> None:
 
 
 def check_delivery(tmp: Path, port: int, exports: int) -> None:
+    """Approve and export one case at a time, then check the mock's records: every export must be ingested exactly once."""
     httpx.get(f"{ONBOARDING}/debug/reset")
     api = Api(tmp / "delivery.db", port)
     batch = api.upload()
@@ -151,6 +161,7 @@ def check_delivery(tmp: Path, port: int, exports: int) -> None:
 
 
 def check_delivery_crash(tmp: Path, port: int) -> None:
+    """Kill the API while a delivery waits on a lost reply, restart it, re-deliver, and check the file was ingested once."""
     httpx.get(f"{ONBOARDING}/debug/reset")
     db_path = tmp / "crash.db"
     api = Api(db_path, port)
@@ -182,6 +193,7 @@ def check_delivery_crash(tmp: Path, port: int) -> None:
 
 
 def main() -> None:
+    """Parse the command-line options and run the chosen check in a temporary folder that is deleted afterwards."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("check", choices=["ocr", "delivery"])
     parser.add_argument("--port", type=int, default=8765)

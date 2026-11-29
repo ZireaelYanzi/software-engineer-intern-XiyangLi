@@ -7,6 +7,7 @@ def counts(batch: dict) -> dict:
 
 
 def test_process_returns_before_ocr_finishes(client, sample_batch, fake, run_ocr):
+    """/process answers 202 while every OCR call is still held, so the request does not wait for OCR."""
     batch_id = sample_batch["id"]
     fake.ocr_released.clear()  # every OCR call now waits
 
@@ -22,6 +23,7 @@ def test_process_returns_before_ocr_finishes(client, sample_batch, fake, run_ocr
 def test_results_are_stored_and_unreadable_scans_fail_with_the_service_reason(
     sample_batch, fake, run_ocr, cases_of
 ):
+    """Parsed fields are stored; an unreadable scan fails once with the service's own reason and is not retried."""
     run_ocr(sample_batch["id"])
     cases = cases_of(sample_batch["id"])
 
@@ -39,6 +41,7 @@ def test_results_are_stored_and_unreadable_scans_fail_with_the_service_reason(
 
 
 def test_transient_failures_are_retried(sample_batch, fake, run_ocr, cases_of):
+    """A 500 then a timeout are retried, and the third attempt succeeds."""
     fake.ocr_script["id_scan_0001.jpg"] = ["500", "timeout"]
     run_ocr(sample_batch["id"])
 
@@ -48,6 +51,7 @@ def test_transient_failures_are_retried(sample_batch, fake, run_ocr, cases_of):
 
 
 def test_exhausted_retries_fail_with_reason_and_can_be_requeued(sample_batch, fake, run_ocr, cases_of):
+    """After all attempts fail the case is a retryable failure; retry_failed=true re-queues it but not unreadable scans."""
     batch_id = sample_batch["id"]
     fake.ocr_script["id_scan_0001.jpg"] = ["500", "timeout", "500"]  # all three allowed attempts fail
     run_ocr(batch_id)
@@ -66,6 +70,7 @@ def test_exhausted_retries_fail_with_reason_and_can_be_requeued(sample_batch, fa
 
 
 def test_processing_again_sends_only_pending_cases(sample_batch, fake, run_ocr, cases_of):
+    """A second /process sends no requests when nothing is pending, and changes no case."""
     batch_id = sample_batch["id"]
     run_ocr(batch_id)
     before, calls = cases_of(batch_id), len(fake.ocr_calls)
@@ -84,6 +89,7 @@ def test_interrupted_cases_are_processed_again_with_the_same_result(
     for image_ref in crashed:
         fake.ocr_script[image_ref] = ["crash"]
 
+    # First run: the 6 "crashed" cases are left pending. Second run: only those 6 are sent again.
     assert counts(run_ocr(interrupted)) == {"pending": 6, "ocr_done": 32, "ocr_failed": 5}
     assert counts(run_ocr(interrupted)) == {"ocr_done": 38, "ocr_failed": 5}
 
@@ -98,4 +104,5 @@ def test_interrupted_cases_are_processed_again_with_the_same_result(
 
 
 def test_process_unknown_batch_returns_404(client):
+    """Processing a batch id that does not exist gives 404."""
     assert client.post("/api/batches/999/process").status_code == 404

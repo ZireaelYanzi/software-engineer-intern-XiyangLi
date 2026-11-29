@@ -8,6 +8,7 @@ HEADER = "case_ref,applicant_name,id_number,dob,issue_date,image_ref\n"
 
 
 def test_sample_csv_counts_and_reasons(sample_batch):
+    """The sample file gives 43 accepted and 7 rejected rows, each with its exact line number and reason."""
     assert sample_batch["total_rows"] == 50
     assert sample_batch["accepted_count"] == 43
     assert sample_batch["rejected_count"] == 7
@@ -26,6 +27,7 @@ def test_sample_csv_counts_and_reasons(sample_batch):
 
 
 def test_each_row_rule_is_reported_with_row_and_field(upload):
+    """Every validation rule fires, a row with two problems lists both, and a leading BOM is ignored."""
     csv_text = "﻿" + HEADER + (  # leading BOM, as Excel writes it
         "A-1,Alice,TEST-ID-1,1990-01-01,2020-01-01,a.jpg\n"         # row 2: valid
         "A-2,,TEST-ID-2,1990-02-30,2020-01-01,b.jpg\n"              # row 3: two problems
@@ -64,6 +66,7 @@ def test_each_row_rule_is_reported_with_row_and_field(upload):
     ids=["empty", "missing-columns", "not-utf8", "header-only"],
 )
 def test_unreadable_file_returns_422_and_creates_no_batch(client, upload, content, message):
+    """A file that cannot be read as an application CSV is refused with 422, and nothing is stored."""
     response = upload(content)
     assert response.status_code == 422
     assert message in response.json()["detail"]
@@ -71,10 +74,12 @@ def test_unreadable_file_returns_422_and_creates_no_batch(client, upload, conten
 
 
 def test_upload_without_file_returns_422(client):
+    """A request with no 'file' field is refused by FastAPI's own validation."""
     assert client.post("/api/batches").status_code == 422
 
 
 def test_upload_over_size_limit_returns_413(db_path, monkeypatch):
+    """A file one byte over MAX_UPLOAD_BYTES is refused with 413 Payload Too Large."""
     monkeypatch.setenv("MAX_UPLOAD_BYTES", "100")
     with TestClient(app) as client:
         response = client.post("/api/batches", files={"file": ("big.csv", b"x" * 101, "text/csv")})
@@ -82,6 +87,7 @@ def test_upload_over_size_limit_returns_413(db_path, monkeypatch):
 
 
 def test_get_batch_returns_counts_for_every_status(client, sample_batch, case_in):
+    """status_counts always has all 8 statuses, including those with 0 cases."""
     case_in("ocr_done")
     case_in("ocr_failed")
     counts = client.get(f"/api/batches/{sample_batch['id']}").json()["status_counts"]
@@ -92,6 +98,7 @@ def test_get_batch_returns_counts_for_every_status(client, sample_batch, case_in
 
 
 def test_list_cases_paginates_in_file_order(client, sample_batch):
+    """Pages are in CSV order: 43 cases at 20 per page give 20, 20, 3, and an empty page 4."""
     url = f"/api/batches/{sample_batch['id']}/cases"
     first = client.get(url, params={"page": 1, "page_size": 20}).json()
     last = client.get(url, params={"page": 3, "page_size": 20}).json()
@@ -104,6 +111,7 @@ def test_list_cases_paginates_in_file_order(client, sample_batch):
 
 
 def test_list_cases_filters_by_status(client, sample_batch, case_in):
+    """?status=ocr_done returns only cases in that status, and total counts only those."""
     case_id = case_in("ocr_done")
     url = f"/api/batches/{sample_batch['id']}/cases"
     ocr_done = client.get(url, params={"status": "ocr_done"}).json()
@@ -113,10 +121,12 @@ def test_list_cases_filters_by_status(client, sample_batch, case_in):
 
 @pytest.mark.parametrize("params", [{"status": "approved"}, {"page": 0}, {"page_size": 101}])
 def test_list_cases_rejects_bad_query_with_422(client, sample_batch, params):
+    """An unknown status, page 0, or page_size over 100 is refused with 422."""
     response = client.get(f"/api/batches/{sample_batch['id']}/cases", params=params)
     assert response.status_code == 422
 
 
 def test_unknown_batch_returns_404(client):
+    """A batch id that does not exist gives 404 on both the summary and the case list."""
     assert client.get("/api/batches/999").status_code == 404
     assert client.get("/api/batches/999/cases").status_code == 404

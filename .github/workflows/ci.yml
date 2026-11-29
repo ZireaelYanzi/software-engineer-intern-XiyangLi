@@ -1,11 +1,16 @@
 # Runs on every push: the test suite, and a Compose build that is then started
 # and smoke-tested through nginx, as a reviewer would from a clean checkout.
+#
+# GitHub Actions reads this file from .github/workflows/. Each job runs on a fresh
+# virtual machine; jobs run in parallel, and steps within a job run in order.
+# Results appear in the repository's Actions tab.
 name: CI
 
 on:
-  push:
-  workflow_dispatch:
+  push:               # every push to any branch
+  workflow_dispatch:  # a "Run workflow" button in the Actions tab
 
+# Least privilege: the workflow can read the code but cannot push or change anything.
 permissions:
   contents: read
 
@@ -13,26 +18,27 @@ jobs:
   tests:
     name: Tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 10  # stop a hung run instead of using the default 6 hours
     strategy:
+      # The job runs once for each value: two parallel jobs.
       matrix:
         python: ["3.10", "3.12"]  # the README's minimum, and the API image's version
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7  # download the repository
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
+          cache: pip  # reuse downloaded packages between runs, keyed on requirements.txt
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest q1_api/
 
   compose:
     name: Compose build and smoke test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest  # GitHub's Ubuntu machines include Docker and Compose
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: q3_deploy
+        working-directory: q3_deploy  # every `run:` below starts in q3_deploy/
     steps:
       - uses: actions/checkout@v7
       - name: Prepare local configuration
@@ -40,12 +46,14 @@ jobs:
       - name: Build images
         run: docker compose build
       - name: Start the stack and wait for every health check
+        # -d: run in the background. --wait: return only when every service is healthy
+        # (and fail if one is not healthy within 180 s).
         run: docker compose up -d --wait --wait-timeout 180
       - name: Smoke test through nginx
         run: bash scripts/smoke_test.sh
       - name: Show service logs
-        if: failure()
+        if: failure()  # only when an earlier step failed, to help find the cause
         run: docker compose logs --tail=200
       - name: Stop the stack
-        if: always()
-        run: docker compose down -v
+        if: always()  # even after a failure
+        run: docker compose down -v  # -v also deletes the database volume
